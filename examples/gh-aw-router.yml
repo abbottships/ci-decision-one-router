@@ -1,0 +1,49 @@
+# Example: the PR-triggered agentic workflows in the gh-aw repo, as of 2026-12.
+# Their current path globs become `when` text plus always_paths for the cases that must never be missed.
+provider: gemini
+model: gemini-decision-1
+mode: dispatch
+threshold: 0.3
+injection_threshold: 0.5
+untrusted_authors: run_all
+ignore_paths: ["**/*.lock.yml", "**/package-lock.json", "go.sum"]
+
+workflows:
+  pr-code-quality-reviewer:
+    file: pr-code-quality-reviewer.lock.yml
+    when: Go, JavaScript or workflow-compiler code changed in a way a code reviewer would comment on. Not for docs-only or generated-file changes.
+    questions:
+      review_level:
+        ask: How much reasoning does a careful code review of this change need?
+        type: choice
+        options:
+          economy: Small, mechanical or low-risk change
+          balanced: Ordinary feature or fix
+          robust: Security, concurrency, compiler or permission logic, or a large cross-cutting change
+        input: model_level
+
+  pr-specification-reviewer:
+    file: pr-specification-reviewer.lock.yml
+    when: Behaviour described in the specs changed, or code under pkg, cmd, internal, actions or scripts changed what a spec promises.
+
+  test-quality-sentinel:
+    file: test-quality-sentinel.lock.yml
+    when: Go or JavaScript test files were added or changed in a way that affects behaviour.
+    always_paths: ["**/*_test.go"]
+
+  visual-regression-checker:
+    file: visual-regression-checker.lock.yml
+    when: The docs site's styling, layout, components or Astro config changed.
+
+  front-page-copy-guard:
+    file: front-page-copy-guard.lock.yml
+    when: The README or the docs front page copy changed.
+    always_paths: ["README.md", "docs/src/content/docs/index.mdx"]
+
+  smoke-ci:
+    file: smoke-ci.lock.yml
+    when: Go code, go.mod or the setup action's JavaScript changed in a way that could break compiled workflows.
+
+  agent-local-settings-security:
+    file: agent-local-settings-security.yml
+    never_skip: true

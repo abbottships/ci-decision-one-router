@@ -1,0 +1,40 @@
+name: PR workflow router
+description: One cheap decision-model call per PR picks which expensive workflows run.
+inputs:
+  config:
+    description: Path to the router config
+    default: .github/router.yml
+  api-key:
+    description: Decision model API key (Gemini API key for provider gemini)
+    required: false
+  github-token:
+    description: Token used to read the PR, dispatch workflows and post skipped checks
+    default: ${{ github.token }}
+  replay-repo:
+    description: Replay mode. Route PR `replay-pr` of this repository (owner/name) instead of the triggering PR, and dispatch the bundle here.
+    required: false
+  replay-pr:
+    description: Replay mode. The PR number in `replay-repo`.
+    required: false
+outputs:
+  decisions:
+    description: Full decision JSON. Per-workflow outputs run_<name> and per-question <name>__<key> are also set.
+    value: ${{ steps.route.outputs.decisions }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - shell: bash
+      run: python -m pip install --quiet --disable-pip-version-check pyyaml
+    - id: route
+      shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}
+        ROUTER_CONFIG: ${{ inputs.config }}
+        ROUTER_API_KEY: ${{ inputs.api-key }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        ROUTER_REPLAY_REPO: ${{ inputs.replay-repo }}
+        ROUTER_REPLAY_PR: ${{ inputs.replay-pr }}
+      run: python -m router.main

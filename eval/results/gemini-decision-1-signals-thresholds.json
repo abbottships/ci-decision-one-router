@@ -1,0 +1,6 @@
+{
+ "pr-code-quality-reviewer": 0.02,
+ "ponytail-reviewer": 0.4,
+ "pr-specification-reviewer": 0.02,
+ "test-quality-sentinel": 0.25
+}

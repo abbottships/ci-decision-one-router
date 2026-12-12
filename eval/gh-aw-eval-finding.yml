@@ -1,0 +1,37 @@
+# v2: "will it find something?" questions. Same workflows as gh-aw-eval.yml.
+# `when` text is written from each workflow's own description, not tuned on the eval data.
+provider: gemini
+model: gemini-decision-1
+mode: outputs
+threshold: 0.3
+injection_threshold: 0.5
+ignore_paths: ["**/*.lock.yml", "**/package-lock.json", "go.sum", "**/*.golden"]
+max_diff_chars: 40000
+style: finding
+
+workflows:
+  pr-code-quality-reviewer:
+    when: Bugs, correctness risks, performance regressions, maintainability debt and weak engineering decisions in the changed lines.
+    questions:
+      review_level:
+        ask: How much reasoning does a careful code review of this change need?
+        type: choice
+        options:
+          economy: Small, mechanical or low-risk change
+          balanced: Ordinary feature or fix
+          robust: Security, concurrency, compiler or permission logic, or a large cross-cutting change
+
+  ponytail-reviewer:
+    when: Unnecessary complexity and over-engineering. It is satisfied by lean changes and says "Lean already. Ship." when there is nothing to cut.
+
+  mattpocock-skills-reviewer:
+    when: Targeted improvements from engineering skills (TypeScript, testing, design, naming, docs) on the changed lines.
+
+  pr-specification-reviewer:
+    when: Places where the change breaks or is not reflected in the formal specifications (compiler, safe outputs, frontmatter, CLI, actions), needing a spec update or a fix.
+
+  test-quality-sentinel:
+    when: Weak Go or JavaScript tests added or changed by the PR (implementation-detail tests, happy-path only, duplication). With no behavioural test changes it has nothing to say.
+
+  design-decision-gate:
+    when: Significant implementation work (new subsystem, new public behaviour, architecture change) that lacks an architecture decision record.

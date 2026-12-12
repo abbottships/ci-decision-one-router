@@ -1,0 +1,44 @@
+# Replay one merged github/gh-aw PR: route it, then dispatch the master reviewer here if any reviewer is chosen.
+name: replay
+run-name: replay gh-aw#${{ inputs.pr_number }}
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: github/gh-aw PR number
+        required: true
+      dispatch:
+        description: Dispatch the master reviewer (false = route only)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: write   # dispatch the master reviewer
+
+concurrency:
+  group: replay-${{ inputs.pr_number }}
+
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github
+            router
+            action.yml
+      - uses: ./
+        env:
+          ROUTER_REPLAY_DISPATCH: ${{ inputs.dispatch }}
+        with:
+          config: .github/router-replay.yml
+          api-key: ${{ secrets.GEMINI_API_KEY }}
+          replay-repo: github/gh-aw
+          replay-pr: ${{ inputs.pr_number }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: router-decisions
+          path: router-decisions.jsonl
