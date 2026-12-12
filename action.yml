@@ -43,7 +43,7 @@ runs:
         MAX_DIFF: ${{ inputs.max-diff-chars }}
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
-        set -uo pipefail
+        set +e -u   # never exit early: every failure below fails open
         tmp=$(mktemp -d)
 
         # Questions: the caller's, plus a fixed manipulation check that can only make callers run more.
@@ -64,7 +64,8 @@ runs:
             gh api "repos/$GITHUB_REPOSITORY/pulls/$pr/files?per_page=100" --paginate --jq '.[] | "\(.status) \(.filename) +\(.additions) -\(.deletions)"'
             echo
             echo "<<<UNTRUSTED DIFF>>>"
-            gh api -H "Accept: application/vnd.github.diff" "repos/$GITHUB_REPOSITORY/pulls/$pr" | head -c "$MAX_DIFF"
+            gh api -H "Accept: application/vnd.github.diff" "repos/$GITHUB_REPOSITORY/pulls/$pr" > "$tmp/diff"
+            head -c "$MAX_DIFF" "$tmp/diff"
             echo
             echo "<<<END>>>"
           } > "$tmp/input.txt"
