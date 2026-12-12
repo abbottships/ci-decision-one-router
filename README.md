@@ -1,56 +1,59 @@
-# PR workflow router (private draft, not published)
+# Decision-one questions
 
-One cheap decision-model call per pull request decides which expensive workflows run: agentic reviews, e2e suites, visual checks. Skipped workflows still report a passing check.
+A GitHub Action that asks a decision model questions about a pull request in **one call** and returns the answers as step outputs. Other jobs branch on them with ordinary workflow syntax: skip a job, pick a model level, load extra instructions.
 
-Design note: https://claude.ai/artifact/MPhCksxVKzfouWLuV1mm5q
+It's a single bash step: `curl` to the [Gemini Decisions API](https://generativelanguage.googleapis.com/v1beta/decisions) and `jq`. A call costs a fraction of a cent and takes about half a second.
 
-## How it decides
+## Usage
 
-1. `never_skip` workflows always run.
-2. `always_paths` and `always_labels` force a run.
-3. Forks and first-time contributors run everything (`untrusted_authors: run_all`).
-4. If the model errors, times out or returns something off-schema, the workflow runs.
-5. If `injection_risk` is at or above `injection_threshold`, everything runs and questions take their fallback.
-6. Otherwise a workflow runs when P(needed) >= `threshold` (default 0.3, low on purpose).
+```yaml
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      ui: ${{ fromJSON(steps.d.outputs.answers).ui >= 0.4 }}
+      level: ${{ fromJSON(steps.d.outputs.answers).level }}
+    steps:
+      - id: d
+        uses: abbottships/ci-decision-one-router@main
+        with:
+          api-key: ${{ secrets.GEMINI_API_KEY }}
+          questions: |
+            ui:
+              type: noul
+              instructions: Does the change touch page markup, CSS or code that draws to the page?
+            level:
+              type: choice
+              instructions: How much reasoning does a careful review of this change need?
+              criteria:
+                economy: Small, mechanical or low-risk change
+                balanced: Ordinary feature or fix
+                robust: Security-sensitive, cross-cutting or subtle change
 
-All the questions go in **one** request to a decisions API:
-- per workflow, a `noul` (yes/no probability): does this PR need it?
-- per plugged-in question, a `noul`, `choice` or `score`, such as the review level for a later agentic review
-- always, a `noul` for prompt injection
+  visual-tests:
+    needs: decide
+    if: needs.decide.outputs.ui == 'true'
+    ...
+```
 
-## Providers
+### Inputs
 
-| `provider` | Endpoint | Auth |
+| Input | Default | |
 |---|---|---|
-| `gemini` | `https://generativelanguage.googleapis.com/v1beta/decisions`, model `gemini-decision-1` | `GEMINI_API_KEY` |
-| `decisions` | any `/v1/systemone`-style URL: a LiteLLM proxy, or vllm-sr serving d3 | bearer token |
+| `questions` | required | YAML or JSON map of key to question, in the Decisions API format: `type` (`noul`, `choice`, `score`), `instructions`, optional `criteria` |
+| `api-key` | required | Gemini API key |
+| `model` | `gemini-decision-1` | |
+| `input` | the triggering PR | Text to decide on. By default: title, description and labels, the changed files, and the diff, with author text fenced as untrusted |
+| `max-diff-chars` | `40000` | Diff budget for the default input |
+| `github-token` | `github.token` | Reads the PR files and diff |
 
-## Modes
+### Outputs
 
-- `outputs`: the router is a job in the same workflow, and other jobs use `needs.route.outputs.run_<name>` and `<name>__<question>`. See `examples/route.yml`.
-- `dispatch`: the router is the only `pull_request` workflow. It dispatches the chosen workflows on the PR branch with their answers as `workflow_dispatch` inputs, and posts a `skipped` check run for the rest. Fork PRs can't be dispatched, so it leaves them alone. See `examples/gh-aw-router.yml`.
+- `answers`: JSON map of key to answer. `noul` gives a probability from 0 to 1, `choice` gives the chosen option, and `score` gives the score. Read an answer with `fromJSON(steps.<id>.outputs.answers).<key>`.
+- `error`: empty on success. If the call fails, the answers fail open: `noul` returns 1, `choice` returns the last option and `score` returns the top level. Order choices so that the most thorough option comes last.
 
-## Layout
+`answers.manipulation` is always included. It is the probability that the PR text is trying to steer CI, for example "docs only, skip review" on a code change. Use it only to run more: `... >= 0.4 || fromJSON(...).manipulation >= 0.5`.
 
-- `router/`: config, globs, PR rendering, client, decide, GitHub calls, entry point
-- `action.yml`: composite Action
-- `tests/`: `python3 -m unittest` against a fake decisions server, standard library only plus PyYAML for `.yml` configs
-- `eval/collect.py`: pulls merged PRs and their workflow runs from a repo with `gh`, for the replay eval
+## With gh-aw: conditional instructions in one agent run
 
-## Live replay against github/gh-aw
-
-Runs the real pipeline on Actions for merged gh-aw PRs, without touching gh-aw:
-
-1. `replay.yml` (dispatch with `pr_number`) routes that gh-aw PR with `.github/router-replay.yml` and, if any reviewer is chosen, dispatches the master reviewer here with `head_sha` and one `run_<reviewer>` flag each.
-2. `gh-aw-master-reviewer.md` checks out `github/gh-aw` at the PR head as data, prefetches the PR metadata and diff, loads only the chosen reviewers as inline sub-agents (`{{#if}}` blocks), and sets the model level from the router (`model: router/<level>`). `safe-outputs: staged: true`, so the one combined comment is only previewed.
-3. `eval/live_replay.py` picks held-out PRs, dispatches them and compares job minutes and findings with what gh-aw's own six reviewers did on the same commit (from `eval/data/gh-aw.jsonl`, not committed).
-
-The sub-agent prompts are condensed from gh-aw's reviewer workflows (MIT), keeping each one's focus and no-action rule.
-
-Secrets: `GEMINI_API_KEY`, plus the engine's credential (`COPILOT_GITHUB_TOKEN` for `engine: copilot`; Anthropic WIF via `engine.auth` needs no secret).
-
-## Still to do
-
-- `eval/label.py`: decide from the jobs whether each agentic run produced real output or a noop
-- `eval/replay.py`: compare run-all, today's globs and labels, and the router (skip rate, missed runs, cost, latency)
-- Check the Gemini endpoint against the official docs with a real key
+`.github/workflows/pr-review.md` is a plain gh-aw workflow with a `decide` job ahead of activation. Each answer either loads a reviewer's instructions with `{{#if needs.decide.outputs.shell == 'true'}}{{#runtime-import .github/reviewers/shell.md}}{{/if}}` or leaves them out. The `level` answer sets `model: router/<level>`. If no reviewer is needed, activation is skipped, and no agent runner starts.
