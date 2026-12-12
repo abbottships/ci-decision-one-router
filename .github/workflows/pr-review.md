@@ -1,6 +1,6 @@
 ---
 name: PR review
-description: One reviewer run per PR. A decision-one call picks which specialist instructions load and how hard the model thinks.
+description: One reviewer run per PR. A decision-one call picks which specialist instructions load.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -47,12 +47,10 @@ jobs:
   activation:
     needs: [decide]
     if: needs.decide.outputs.shell == 'true' || needs.decide.outputs.workflow == 'true' || needs.decide.outputs.docs == 'true'
-  detection:
-    needs: [decide]   # model: reads the router's level
-  safe_outputs:
-    needs: [decide]
 engine: copilot
-model: router/${{ needs.decide.outputs.level }}
+# gh-aw only routes a model expression that reads inputs, vars or pre-activation outputs, so a router
+# level from the decide job can't be used here yet (ERR_CONFIG at run time). Let gh-aw route instead.
+model: router
 tools:
   github:
     toolsets: [pull_requests, repos]
