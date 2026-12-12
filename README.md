@@ -37,6 +37,18 @@ All the questions go in **one** request to a decisions API:
 - `tests/`: `python3 -m unittest` against a fake decisions server, standard library only plus PyYAML for `.yml` configs
 - `eval/collect.py`: pulls merged PRs and their workflow runs from a repo with `gh`, for the replay eval
 
+## Live replay against github/gh-aw
+
+Runs the real pipeline on Actions for merged gh-aw PRs, without touching gh-aw:
+
+1. `replay.yml` (dispatch with `pr_number`) routes that gh-aw PR with `.github/router-replay.yml` and, if any reviewer is chosen, dispatches the master reviewer here with `head_sha` and one `run_<reviewer>` flag each.
+2. `gh-aw-master-reviewer.md` checks out `github/gh-aw` at the PR head as data, prefetches the PR metadata and diff, loads only the chosen reviewers as inline sub-agents (`{{#if}}` blocks), and sets the model level from the router (`model: router/<level>`). `safe-outputs: staged: true`, so the one combined comment is only previewed.
+3. `eval/live_replay.py` picks held-out PRs, dispatches them and compares job minutes and findings with what gh-aw's own six reviewers did on the same commit (from `eval/data/gh-aw.jsonl`, not committed).
+
+The sub-agent prompts are condensed from gh-aw's reviewer workflows (MIT), keeping each one's focus and no-action rule.
+
+Secrets: `GEMINI_API_KEY`, plus the engine's credential (`COPILOT_GITHUB_TOKEN` for `engine: copilot`; Anthropic WIF via `engine.auth` needs no secret).
+
 ## Still to do
 
 - `eval/label.py`: decide from the jobs whether each agentic run produced real output or a noop
