@@ -34,7 +34,7 @@ inputs:
     default: ${{ github.token }}
 outputs:
   answers:
-    description: 'JSON map of key -> answer: probability of yes, chosen option, or most likely level. Always includes `manipulation`, the probability that the PR text is trying to steer CI. Read with fromJSON(steps.<id>.outputs.answers).<key>.'
+    description: 'Flat JSON object, one entry per question key plus `manipulation`. Yes/no: number 0..1 (3 dp). Choices: one of the choice keys. Levels: one of the level keys. Same shape whatever the model or gateway. Read with fromJSON(steps.<id>.outputs.answers).<key>.'
     value: ${{ steps.ask.outputs.answers }}
   error:
     description: Empty on success. On failure, the reason; answers then fail open (yes/no 1, the last choice, the top level).
@@ -125,7 +125,7 @@ runs:
             if $qq.choices then (if ($x.choice | IN($qq.choices | keys_unsorted[])) then $x.choice else ($qq.choices | keys_unsorted | last) end)
             elif $qq.levels then ((($x.probabilities // []) | max_by(.probability) | .label) as $l |
               if ($l | IN($qq.levels | keys_unsorted[])) then $l else ($qq.levels | keys_unsorted | last) end)
-            else (if ($x.probability | type) == "number" then $x.probability else 1 end) end)})' \
+            else ($x.probability | if type == "number" and . >= 0 and . <= 1 then (. * 1000 | round / 1000) else 1 end) end)})' \
           "$tmp/reply.json" > "$tmp/answers.json" 2>/dev/null \
           || jq -c 'with_entries(.value |= (if .choices then (.choices | keys_unsorted | last) elif .levels then (.levels | keys_unsorted | last) else 1 end))' \
                "$tmp/questions.json" > "$tmp/answers.json"

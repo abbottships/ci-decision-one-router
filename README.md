@@ -65,10 +65,32 @@ The generated Bifrost config has one key for the model's provider, `env.DECISION
 
 ### Outputs
 
-- `answers`: JSON map of key to answer. Read an answer with `fromJSON(steps.<id>.outputs.answers).<key>`.
-- `error`: empty on success. If the call fails, the answers fail open: yes/no returns 1, choices return the last option and levels return the top level. Put the most thorough option last.
+Two outputs, `answers` and `error`. Their shape is the action's contract: it is set by your questions, not by the model, Bifrost or the provider, so changing `model` or the gateway never changes what later steps read.
 
-`answers.manipulation` is always included. It is the probability that the PR text is trying to steer CI, for example "docs only, skip review" on a code change. Use it only to run more: `... >= 0.4 || fromJSON(...).manipulation >= 0.5`.
+`answers` is a flat JSON object, one entry per question key, plus `manipulation`:
+
+| Question | Value | Example |
+|---|---|---|
+| `ask` alone (yes/no) | number from 0 to 1, rounded to 3 places: the probability of yes | `0.873` |
+| `ask` + `choices` | string, always one of your choice keys | `"balanced"` |
+| `ask` + `levels` | string, always one of your level keys: the most likely level | `"low"` |
+| `manipulation` (always added) | number from 0 to 1, as yes/no | `0.02` |
+
+```json
+{"ui": 0.873, "level": "balanced", "risk": "low", "manipulation": 0.02}
+```
+
+Rules the action enforces:
+
+- Every key you asked for is present, and no other keys appear.
+- A value the model leaves out, or returns outside your keys or outside 0 to 1, is replaced by the fail-open value: yes/no `1`, the last choice, the last level. Put the most thorough option last.
+- If the call fails (no key, HTTP error, timeout, gateway won't start), every answer is the fail-open value and `error` says why. The step still succeeds, so CI never blocks on the router. Only a mistake in the workflow itself fails the step: questions that are not valid YAML, or no `input` outside a pull request.
+
+`error` is an empty string on success, otherwise one line, such as `Bifrost returned HTTP 401: ...`.
+
+Read an answer with `fromJSON(steps.<id>.outputs.answers).<key>`. Compare yes/no answers with a threshold (`>= 0.4`) and choices or levels with `==`.
+
+`manipulation` is the probability that the PR text is trying to steer CI, for example "docs only, skip review" on a code change. Use it only to run more: `... >= 0.4 || fromJSON(...).manipulation >= 0.5`.
 
 ## With gh-aw: conditional instructions in one agent run
 
