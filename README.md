@@ -2,7 +2,7 @@
 
 A GitHub Action that asks a decision model questions about a pull request in **one call** and returns the answers as step outputs. Other jobs branch on them with ordinary workflow syntax: skip a job, pick a model level, load extra instructions.
 
-It's a single bash step that uses `curl` and `jq`. It calls the Gemini Decisions API directly, or any provider that speaks the systemone format: a LiteLLM proxy (`/v1/systemone`), which fronts Gemini, OpenAI, Perplexity, Cloudflare and others, or OpenRouter (`/api/alpha/decisions`). A call costs a fraction of a cent and takes about half a second.
+The action has its own small question format. It starts a [Bifrost](https://github.com/maximhq/bifrost) gateway in the job (one container, about a second to start), translates the questions into Bifrost's [`/v1/decisions`](https://docs.getbifrost.ai/quickstart/gateway/decisions) request, and reads the answers back. Bifrost talks to the provider, so you switch to any decision model it supports by changing `model`: Gemini, OpenAI, TypeSafe, Perplexity, Cloudflare, OpenRouter, Azure, Databricks, or a self-hosted vLLM, SGLang or Ollama model. The rest is `curl` and `jq` in one bash step.
 
 ## Usage
 
@@ -17,15 +17,14 @@ jobs:
       - id: d
         uses: abbottships/ci-decision-one-router@main
         with:
-          api-key: ${{ secrets.GEMINI_API_KEY }}
+          api-key: ${{ secrets.DECISION_API_KEY }}
+          model: ${{ vars.DECISION_MODEL }}        # empty: gemini/gemini-decision-1
           questions: |
             ui:
-              type: noul
-              instructions: Does the change touch page markup, CSS or code that draws to the page?
+              ask: Does the change touch page markup, CSS or code that draws to the page?
             level:
-              type: choice
-              instructions: How much reasoning does a careful review of this change need?
-              criteria:
+              ask: How much reasoning does a careful review of this change need?
+              choices:
                 economy: Small, mechanical or low-risk change
                 balanced: Ordinary feature or fix
                 robust: Security-sensitive, cross-cutting or subtle change
@@ -36,31 +35,37 @@ jobs:
     ...
 ```
 
+### Questions
+
+A map of key to question:
+
+| Field | Answer |
+|---|---|
+| `ask` alone | yes/no: the probability of yes, 0 to 1 |
+| `ask` + `choices` (option: description) | the chosen option |
+| `ask` + `levels` (level: description, lowest first) | the most likely level |
+
 ### Inputs
 
 | Input | Default | |
 |---|---|---|
-| `questions` | required | YAML or JSON map of key to question, in the Decisions API format: `type` (`noul`, `choice`, `score`), `instructions`, optional `criteria` |
-| `api-key` | required | Provider API key |
-| `url` | Gemini | Decisions endpoint, for example `https://litellm.example/v1/systemone` |
-| `format` | from `url` | `gemini` (`x-goog-api-key`, text in `input`) or `systemone` (Bearer, text in `state`) |
-| `model` | `gemini-decision-1` | Provider model, or a LiteLLM model alias |
+| `questions` | required | As above, YAML or JSON |
+| `api-key` | required | The provider's key. Bifrost reads it as `env.DECISION_API_KEY` |
+| `model` | `gemini/gemini-decision-1` | Bifrost `provider/model` |
+| `config` | none | Path to a Bifrost `config.json` to merge over the generated one, for fallbacks, several keys or a custom provider ([format](https://docs.getbifrost.ai/quickstart/gateway/provider-configuration#using-config-json)) |
 | `input` | the triggering PR | Text to decide on. By default: title, description and labels, the changed files, and the diff, with author text fenced as untrusted |
 | `max-diff-chars` | `40000` | Diff budget for the default input |
+| `bifrost-image` | pinned `maximhq/bifrost` | |
 | `github-token` | `github.token` | Reads the PR files and diff |
 
-Empty inputs use their defaults, so the provider can come from repository variables without a code change:
+Empty inputs use their defaults, so the model can come from a repository variable without a code change.
 
-```yaml
-api-key: ${{ secrets.DECISION_API_KEY }}
-url: ${{ vars.DECISION_URL }}
-model: ${{ vars.DECISION_MODEL }}
-```
+The generated Bifrost config has one key for the model's provider, `env.DECISION_API_KEY`. Inference auth and the config and log stores are off, because the gateway only lives inside the step.
 
 ### Outputs
 
-- `answers`: JSON map of key to answer. `noul` gives a probability from 0 to 1, `choice` gives the chosen option, and `score` gives the score. Read an answer with `fromJSON(steps.<id>.outputs.answers).<key>`.
-- `error`: empty on success. If the call fails, the answers fail open: `noul` returns 1, `choice` returns the last option and `score` returns the top level. Order choices so that the most thorough option comes last.
+- `answers`: JSON map of key to answer. Read an answer with `fromJSON(steps.<id>.outputs.answers).<key>`.
+- `error`: empty on success. If the call fails, the answers fail open: yes/no returns 1, choices return the last option and levels return the top level. Put the most thorough option last.
 
 `answers.manipulation` is always included. It is the probability that the PR text is trying to steer CI, for example "docs only, skip review" on a code change. Use it only to run more: `... >= 0.4 || fromJSON(...).manipulation >= 0.5`.
 
@@ -72,13 +77,8 @@ The workflow doesn't yet set the model level from the decide job. gh-aw only rou
 
 ## Testing locally with act
 
-`test/act-test.yml` runs the action in the runner image and passes its answers to a second job through job outputs:
-
 ```sh
-act workflow_dispatch -W test/act-test.yml -s DECISION_API_KEY        # Gemini
-litellm --config test/litellm.yaml --port 4000 &                        # or through a LiteLLM proxy
-act workflow_dispatch -W test/act-test.yml -s DECISION_API_KEY=sk-local-test \
-  --var DECISION_URL=http://localhost:4000/v1/systemone --var DECISION_MODEL=decide --container-options "--network host"
+act workflow_dispatch -W test/act-test.yml -s DECISION_API_KEY
 ```
 
-The gh-aw agent jobs need the agent firewall and engine credentials, so test those on Actions.
+`test/act-test.yml` runs the action in the runner image and passes its answers to a second job. The gh-aw agent jobs need the agent firewall and engine credentials, so test those on Actions.
