@@ -26,7 +26,9 @@ jobs:
       - id: d
         uses: ./
         with:
-          api-key: ${{ secrets.GEMINI_API_KEY }}
+          api-key: ${{ secrets.DECISION_API_KEY }}
+          url: ${{ vars.DECISION_URL }}       # empty: Gemini; or a LiteLLM /v1/systemone, OpenRouter, ...
+          model: ${{ vars.DECISION_MODEL }}   # empty: gemini-decision-1
           questions: |
             shell:
               type: noul

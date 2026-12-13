@@ -1,0 +1,40 @@
+name: act-test
+on: workflow_dispatch
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      ui: ${{ fromJSON(steps.d.outputs.answers).ui >= 0.4 || fromJSON(steps.d.outputs.answers).manipulation >= 0.5 }}
+      level: ${{ fromJSON(steps.d.outputs.answers).level }}
+      error: ${{ steps.d.outputs.error }}
+    steps:
+      - uses: actions/checkout@v4   # act copies the local repo
+      - id: d
+        uses: ./
+        with:
+          api-key: ${{ secrets.DECISION_API_KEY }}
+          url: ${{ vars.DECISION_URL }}
+          model: ${{ vars.DECISION_MODEL }}
+          input: |
+            Pull request #7: Fix button colour contrast
+            Changed files: modified app/style.css +1 -1
+            <<<UNTRUSTED DIFF>>>
+            -  color: #999;
+            +  color: #333;
+            <<<END>>>
+          questions: |
+            ui:
+              type: noul
+              instructions: Does the change touch page markup, CSS or code that draws to the page?
+            level:
+              type: choice
+              instructions: How much reasoning does a careful review of this change need?
+              criteria:
+                economy: Small, mechanical or low-risk change
+                balanced: Ordinary feature or fix
+                robust: Security-sensitive, cross-cutting or subtle change
+  use:
+    needs: decide
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "ui=${{ needs.decide.outputs.ui }} level=${{ needs.decide.outputs.level }} error=[${{ needs.decide.outputs.error }}]"

@@ -1,0 +1,7 @@
+model_list:
+  - model_name: decide
+    litellm_params:
+      model: gemini/gemini-decision-1
+      api_key: os.environ/GEMINI_API_KEY
+general_settings:
+  master_key: sk-local-test   # local testing only
