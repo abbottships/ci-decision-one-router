@@ -1,3 +1,5 @@
+# Run the action in the runner image with act, and pass its answers to a second job:
+#   act workflow_dispatch -W test/act-test.yml -s DECISION_API_KEY
 name: act-test
 on: workflow_dispatch
 jobs:
@@ -6,6 +8,7 @@ jobs:
     outputs:
       ui: ${{ fromJSON(steps.d.outputs.answers).ui >= 0.4 || fromJSON(steps.d.outputs.answers).manipulation >= 0.5 }}
       level: ${{ fromJSON(steps.d.outputs.answers).level }}
+      risk: ${{ fromJSON(steps.d.outputs.answers).risk }}
       error: ${{ steps.d.outputs.error }}
     steps:
       - uses: actions/checkout@v4   # act copies the local repo
@@ -13,8 +16,9 @@ jobs:
         uses: ./
         with:
           api-key: ${{ secrets.DECISION_API_KEY }}
-          url: ${{ vars.DECISION_URL }}
           model: ${{ vars.DECISION_MODEL }}
+          config: ${{ vars.BIFROST_CONFIG }}
+          bifrost-image: ${{ vars.BIFROST_IMAGE }}
           input: |
             Pull request #7: Fix button colour contrast
             Changed files: modified app/style.css +1 -1
@@ -24,17 +28,21 @@ jobs:
             <<<END>>>
           questions: |
             ui:
-              type: noul
-              instructions: Does the change touch page markup, CSS or code that draws to the page?
+              ask: Does the change touch page markup, CSS or code that draws to the page?
             level:
-              type: choice
-              instructions: How much reasoning does a careful review of this change need?
-              criteria:
+              ask: How much reasoning does a careful review of this change need?
+              choices:
                 economy: Small, mechanical or low-risk change
                 balanced: Ordinary feature or fix
                 robust: Security-sensitive, cross-cutting or subtle change
+            risk:
+              ask: How likely is this change to break something for users?
+              levels:
+                low: Cosmetic or isolated
+                medium: Could affect one feature
+                high: Could affect many users
   use:
     needs: decide
     runs-on: ubuntu-latest
     steps:
-      - run: echo "ui=${{ needs.decide.outputs.ui }} level=${{ needs.decide.outputs.level }} error=[${{ needs.decide.outputs.error }}]"
+      - run: echo "ui=${{ needs.decide.outputs.ui }} level=${{ needs.decide.outputs.level }} risk=${{ needs.decide.outputs.risk }} error=[${{ needs.decide.outputs.error }}]"

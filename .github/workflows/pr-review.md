@@ -27,22 +27,17 @@ jobs:
         uses: ./
         with:
           api-key: ${{ secrets.DECISION_API_KEY }}
-          url: ${{ vars.DECISION_URL }}       # empty: Gemini; or a LiteLLM /v1/systemone, OpenRouter, ...
-          model: ${{ vars.DECISION_MODEL }}   # empty: gemini-decision-1
+          model: ${{ vars.DECISION_MODEL }}   # Bifrost provider/model; empty: gemini/gemini-decision-1
           questions: |
             shell:
-              type: noul
-              instructions: Does the diff change shell code, such as run blocks in action.yml or workflow files?
+              ask: Does the diff change shell code, such as run blocks in action.yml or workflow files?
             workflow:
-              type: noul
-              instructions: Does the diff change a GitHub Actions or gh-aw workflow definition (triggers, jobs, permissions, outputs)?
+              ask: Does the diff change a GitHub Actions or gh-aw workflow definition (triggers, jobs, permissions, outputs)?
             docs:
-              type: noul
-              instructions: Does the diff change documentation, or change behaviour that the README documents?
+              ask: Does the diff change documentation, or change behaviour that the README documents?
             level:
-              type: choice
-              instructions: How much reasoning does a careful review of this change need?
-              criteria:
+              ask: How much reasoning does a careful review of this change need?
+              choices:
                 economy: Small, mechanical or low-risk change
                 balanced: Ordinary feature or fix
                 robust: Security-sensitive, cross-cutting or subtle change
