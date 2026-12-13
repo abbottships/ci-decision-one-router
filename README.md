@@ -2,7 +2,7 @@
 
 A GitHub Action that asks a decision model questions about a pull request in **one call** and returns the answers as step outputs. Other jobs branch on them with ordinary workflow syntax: skip a job, pick a model level, load extra instructions.
 
-The action has its own small question format. It starts a [Bifrost](https://github.com/maximhq/bifrost) gateway in the job (one container, about a second to start), translates the questions into Bifrost's [`/v1/decisions`](https://docs.getbifrost.ai/quickstart/gateway/decisions) request, and reads the answers back. Bifrost talks to the provider, so you switch to any decision model it supports by changing `model`: Gemini, OpenAI, TypeSafe, Perplexity, Cloudflare, OpenRouter, Azure, Databricks, or a self-hosted vLLM, SGLang or Ollama model. The rest is `curl` and `jq` in one bash step.
+The action has its own small question format. It starts a [Bifrost](https://github.com/maximhq/bifrost) gateway in the job, using its native Go binary, cached per runner and quick to start,, translates the questions into Bifrost's [`/v1/decisions`](https://docs.getbifrost.ai/quickstart/gateway/decisions) request, and reads the answers back. Bifrost talks to the provider, so you switch to any decision model it supports by changing `model`: Gemini, OpenAI, TypeSafe, Perplexity, Cloudflare, OpenRouter, Azure, Databricks, or a self-hosted vLLM, SGLang or Ollama model. The rest is `curl` and `jq` in one bash step.
 
 ## Usage
 
@@ -55,12 +55,13 @@ A map of key to question:
 | `config` | none | Path to a Bifrost `config.json` to merge over the generated one, for fallbacks, several keys or a custom provider ([format](https://docs.getbifrost.ai/quickstart/gateway/provider-configuration#using-config-json)) |
 | `input` | the triggering PR | Text to decide on. By default: title, description and labels, the changed files, and the diff, with author text fenced as untrusted |
 | `max-diff-chars` | `40000` | Diff budget for the default input |
-| `bifrost-image` | pinned `maximhq/bifrost` | |
+| `bifrost-version` | pinned (`v2.9.1`) | Bifrost release to download (the same binary `npx @maximhq/bifrost` runs) |
+| `bifrost-bin` | none | Path to a `bifrost-http` binary to use instead, for offline runners or local tests |
 | `github-token` | `github.token` | Reads the PR files and diff |
 
 Empty inputs use their defaults, so the model can come from a repository variable without a code change.
 
-The generated Bifrost config has one key for the model's provider, `env.DECISION_API_KEY`. Inference auth and the config and log stores are off, because the gateway only lives inside the step.
+The generated Bifrost config has one key for the model's provider, `env.DECISION_API_KEY`. Inference auth and the config and log stores are off, because the gateway only listens on 127.0.0.1 inside the step.
 
 ### Outputs
 

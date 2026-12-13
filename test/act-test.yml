@@ -18,7 +18,7 @@ jobs:
           api-key: ${{ secrets.DECISION_API_KEY }}
           model: ${{ vars.DECISION_MODEL }}
           config: ${{ vars.BIFROST_CONFIG }}
-          bifrost-image: ${{ vars.BIFROST_IMAGE }}
+          bifrost-bin: ${{ vars.BIFROST_BIN }}
           input: |
             Pull request #7: Fix button colour contrast
             Changed files: modified app/style.css +1 -1

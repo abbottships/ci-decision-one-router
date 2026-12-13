@@ -1,5 +1,5 @@
 name: Decision-one questions
-description: Ask a decision model questions about a pull request in one call, through a local Bifrost gateway. Answers are step outputs other jobs can branch on.
+description: Ask a decision model questions about a pull request in one call, through a local Bifrost gateway (native binary). Answers are step outputs other jobs can branch on.
 inputs:
   questions:
     description: |
@@ -23,8 +23,11 @@ inputs:
   max-diff-chars:
     description: Diff budget when building the input from the pull request
     default: "40000"
-  bifrost-image:
-    description: Bifrost container image. Empty means the pinned maximhq/bifrost below.
+  bifrost-version:
+    description: Bifrost gateway release. Empty means the pinned version below.
+    default: ""
+  bifrost-bin:
+    description: Path to a bifrost-http binary to use instead of downloading one (offline runners, local testing).
     default: ""
   github-token:
     description: Token for reading the pull request diff
@@ -48,13 +51,14 @@ runs:
         CONFIG: ${{ inputs.config }}
         INPUT: ${{ inputs.input }}
         MAX_DIFF: ${{ inputs.max-diff-chars }}
-        IMAGE: ${{ inputs.bifrost-image }}
+        BIFROST_VERSION: ${{ inputs.bifrost-version }}
+        BIFROST_BIN: ${{ inputs.bifrost-bin }}
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
         set +e -u   # never exit early: every failure below fails open
         tmp=$(mktemp -d)
         MODEL=${MODEL:-gemini/gemini-decision-1}
-        IMAGE=${IMAGE:-maximhq/bifrost@sha256:f258ac001ad64e708be5b477f1648683cc1edc6dbe693aa48195a0526caa7fac}
+        BIFROST_VERSION=${BIFROST_VERSION:-v2.9.1}
         port=8089
 
         # Questions in this action's format, plus a fixed manipulation check that can only make callers run more.
@@ -67,13 +71,22 @@ runs:
             client: {enforce_auth_on_inference: false},
             config_store: {enabled: false}, logs_store: {enabled: false},
             providers: {($provider): {keys: [{name: "decision", value: "env.DECISION_API_KEY", models: ["*"], weight: 1}]}}}' > "$tmp/base.json"
-        if [ -n "$CONFIG" ]; then jq -s '.[0] * .[1]' "$tmp/base.json" "$CONFIG" > "$tmp/config.json"; else cp "$tmp/base.json" "$tmp/config.json"; fi
-        # create + cp rather than a bind mount, so it also works when the job itself runs in a container (act)
-        docker create --rm --name "bifrost-$$" --network host -e APP_PORT=$port -e DECISION_API_KEY \
-          -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY "$IMAGE" > /dev/null
-        docker cp -q "$tmp/config.json" "bifrost-$$:/app/data/config.json"
-        docker start "bifrost-$$" > /dev/null
-        for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$port/health" > /dev/null && break; sleep 0.5; done
+        mkdir -p "$tmp/bifrost"
+        if [ -n "$CONFIG" ]; then jq -s '.[0] * .[1]' "$tmp/base.json" "$CONFIG" > "$tmp/bifrost/config.json"; else cp "$tmp/base.json" "$tmp/bifrost/config.json"; fi
+
+        # The native gateway binary (the same release npx @maximhq/bifrost runs), cached per runner.
+        if [ -z "$BIFROST_BIN" ]; then
+          case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) arch=$(uname -m) ;; esac
+          os=$(uname -s | tr '[:upper:]' '[:lower:]')
+          BIFROST_BIN="${RUNNER_TOOL_CACHE:-$HOME/.cache}/bifrost/$BIFROST_VERSION/$os-$arch/bifrost-http"
+          if [ ! -x "$BIFROST_BIN" ]; then
+            mkdir -p "$(dirname "$BIFROST_BIN")"
+            curl -fsSL --retry 2 -o "$BIFROST_BIN" "https://downloads.getmaxim.ai/bifrost/$BIFROST_VERSION/$os/$arch/bifrost-http" && chmod +x "$BIFROST_BIN"
+          fi
+        fi
+        "$BIFROST_BIN" -app-dir "$tmp/bifrost" -host 127.0.0.1 -port $port -log-level warn > "$tmp/bifrost.log" 2>&1 &
+        bifrost_pid=$!
+        for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$port/health" > /dev/null && break; sleep 0.25; done
 
         # Input: given, or built from the pull request. Author-controlled text is fenced as untrusted.
         if [ -n "$INPUT" ]; then
@@ -103,7 +116,7 @@ runs:
               else {type: "predicate"} end]}' > "$tmp/body.json"
         code=$(curl -sS -o "$tmp/reply.json" -w '%{http_code}' --max-time 30 -H "content-type: application/json" \
           --data @"$tmp/body.json" "http://127.0.0.1:$port/v1/decisions") || code=000
-        docker logs "bifrost-$$" > "$tmp/bifrost.log" 2>&1; docker rm -f "bifrost-$$" > /dev/null 2>&1
+        kill "$bifrost_pid" 2>/dev/null
 
         # Bifrost's answers -> one value per key, checked against its question; anything missing or off-schema fails open.
         jq -c --slurpfile q "$tmp/questions.json" '
