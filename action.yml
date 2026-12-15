@@ -64,11 +64,13 @@ runs:
           "$tmp/q.json" > "$tmp/questions.json"
 
         # Bifrost: one provider key from the model's provider/ prefix, no auth or stores (it only listens inside this job).
+        # Rate limits and provider blips (429, 5xx): Bifrost retries 3 times, backing off 5s, 10s, 20s.
         jq -n --arg provider "${MODEL%%/*}" --arg base_url "$BASE_URL" '{
             client: {enforce_auth_on_inference: false},
             config_store: {enabled: false}, logs_store: {enabled: false},
-            providers: {($provider): ({keys: [{name: "decision", value: "env.DECISION_API_KEY", models: ["*"], weight: 1}]}
-              + if $base_url != "" then {network_config: {base_url: $base_url}} else {} end)}}' > "$tmp/base.json"
+            providers: {($provider): {keys: [{name: "decision", value: "env.DECISION_API_KEY", models: ["*"], weight: 1}],
+              network_config: ({max_retries: 3, retry_backoff_initial: 5000, retry_backoff_max: 30000}
+                + if $base_url != "" then {base_url: $base_url} else {} end)}}}' > "$tmp/base.json"
         mkdir -p "$tmp/bifrost"
         if [ -n "$BIFROST_CONFIG" ]; then jq -s '.[0] * .[1]' "$tmp/base.json" "$BIFROST_CONFIG" > "$tmp/bifrost/config.json"; else cp "$tmp/base.json" "$tmp/bifrost/config.json"; fi
 
@@ -112,7 +114,7 @@ runs:
               if .value.choices then {type: "choice", choices: [.value.choices | to_entries[] | {value: .key, description: .value}]}
               elif .value.levels then {type: "score", levels: [.value.levels | to_entries[] | {label: .key, description: .value}]}
               else {type: "predicate"} end]}' > "$tmp/body.json"
-        code=$(curl -sS -o "$tmp/reply.json" -w '%{http_code}' --max-time 30 -H "content-type: application/json" \
+        code=$(curl -sS -o "$tmp/reply.json" -w '%{http_code}' --max-time 120 -H "content-type: application/json" \
           --data @"$tmp/body.json" "http://127.0.0.1:$port/v1/decisions") || code=000
         kill "$bifrost_pid" 2>/dev/null
 

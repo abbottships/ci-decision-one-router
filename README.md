@@ -67,7 +67,7 @@ Empty inputs use their defaults, so the model and endpoint can come from reposit
           base-url: ${{ vars.DECISION_BASE_URL }}
 ```
 
-The inputs say nothing about the gateway, so it can be swapped without changing callers. The generated Bifrost config has one key for the model's provider, `env.DECISION_API_KEY`, and `base-url` as that provider's `network_config.base_url`. Inference auth and the config and log stores are off, because the gateway only listens on 127.0.0.1 inside the step.
+The inputs say nothing about the gateway, so it can be swapped without changing callers. The generated Bifrost config has one key for the model's provider, `env.DECISION_API_KEY`, and `base-url` as that provider's `network_config.base_url`. Inference auth and the config and log stores are off, because the gateway only listens on 127.0.0.1 inside the step. Rate limits (HTTP 429) and provider errors (5xx) are retried 3 times with backoff of 5, 10 and 20 seconds, which covers a per-minute token limit; the whole call times out after 2 minutes.
 
 Gateway overrides, for offline runners and local tests, are environment variables on the step rather than inputs:
 
