@@ -116,6 +116,8 @@ The reviewer reads unmerged diffs, which gh-aw's GitHub tools treat as untrusted
 
 The workflow doesn't yet set the model level from the decide job. gh-aw only routes a `model:` expression that reads `inputs`, `vars` or pre-activation outputs, and pre-activation steps only expose `<id>_result`. A router value that comes from a job output stops the run with `ERR_CONFIG`.
 
+After editing `pr-review.md`, recompile its lock file with `gh aw compile pr-review` (the [gh-aw CLI](https://github.github.com/gh-aw/)) and commit both.
+
 ## Testing locally with act
 
 ```sh
