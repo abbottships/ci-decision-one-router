@@ -110,7 +110,9 @@ Read an answer with `fromJSON(steps.<id>.outputs.answers).<key>`. Compare yes/no
 
 `.github/workflows/pr-review.md` is a plain gh-aw workflow with a `decide` job ahead of activation. Each answer either loads a reviewer's instructions with `{{#if needs.decide.outputs.shell == 'true'}}{{#runtime-import .github/reviewers/shell.md}}{{/if}}` or leaves them out. If no reviewer is needed, activation is skipped, and no agent runner starts.
 
-The agent uses `engine: claude` with `model: haiku` and an `ANTHROPIC_API_KEY` secret. The Gemini free tier was tried first, but it allows 20 requests a day for Flash, and one agent review takes about that many.
+The agent uses `engine: claude` with `model: haiku`. Create two repository secrets before the first run: `DECISION_API_KEY` for the decide step and `ANTHROPIC_API_KEY` for the agent. Gemini's free tier was tried for the agent first, but its daily request limit was too small for a review per PR.
+
+The reviewer reads unmerged diffs, which gh-aw's GitHub tools treat as untrusted, so the workflow opts in with `min-integrity: none`. It is kept narrow: pull request tools only, no shell (`bash: false`, `cli-proxy: false`), a read-only token, and one comment as the only write. Only users with write access start the agent (gh-aw's role check), and GitHub does not pass secrets to fork PRs. A PR can still try to steer the review's text, and the `manipulation` answer is a heuristic, not a boundary.
 
 The workflow doesn't yet set the model level from the decide job. gh-aw only routes a `model:` expression that reads `inputs`, `vars` or pre-activation outputs, and pre-activation steps only expose `<id>_result`. A router value that comes from a job output stops the run with `ERR_CONFIG`.
 
