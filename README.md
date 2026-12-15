@@ -102,7 +102,7 @@ Rules the action enforces:
 
 `error` is an empty string on success, otherwise one line, such as `Bifrost returned HTTP 401: ...`.
 
-Read an answer with `fromJSON(steps.<id>.outputs.answers).<key>`. Compare yes/no answers with a threshold (`>= 0.4`) and choices or levels with `==`.
+Read an answer with `fromJSON(steps.<id>.outputs.answers).<key>`. Compare yes/no answers with a threshold (`>= 0.4`) and choices or levels with `==`. Thresholds are yours to tune: a lower one runs more often.
 
 `manipulation` is the probability that the PR text is trying to steer CI, for example "docs only, skip review" on a code change. Use it only to run more: `... >= 0.4 || fromJSON(...).manipulation >= 0.5`.
 
