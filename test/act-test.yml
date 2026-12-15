@@ -14,11 +14,13 @@ jobs:
       - uses: actions/checkout@v4   # act copies the local repo
       - id: d
         uses: ./
+        env:   # gateway overrides for offline or sandboxed runs; unset means download the pinned release
+          BIFROST_BIN: ${{ vars.BIFROST_BIN }}
+          BIFROST_CONFIG: ${{ vars.BIFROST_CONFIG }}
         with:
           api-key: ${{ secrets.DECISION_API_KEY }}
           model: ${{ vars.DECISION_MODEL }}
-          config: ${{ vars.BIFROST_CONFIG }}
-          bifrost-bin: ${{ vars.BIFROST_BIN }}
+          base-url: ${{ vars.DECISION_BASE_URL }}
           input: |
             Pull request #7: Fix button colour contrast
             Changed files: modified app/style.css +1 -1

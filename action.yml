@@ -14,8 +14,8 @@ inputs:
   model:
     description: Bifrost model, provider/model. Empty means gemini/gemini-decision-1. See https://docs.getbifrost.ai/quickstart/gateway/decisions
     default: ""
-  config:
-    description: Optional path to a Bifrost config.json (fallbacks, several keys, custom providers). Merged over the generated one; reference the key as env.DECISION_API_KEY.
+  base-url:
+    description: Optional provider endpoint to call instead of the provider's default (a proxy, a regional or self-hosted endpoint).
     default: ""
   input:
     description: Text to decide on. Defaults to the triggering pull request (title, description, labels, changed files and diff).
@@ -23,12 +23,9 @@ inputs:
   max-diff-chars:
     description: Diff budget when building the input from the pull request
     default: "40000"
-  bifrost-version:
-    description: Bifrost gateway release. Empty means the pinned version below.
-    default: ""
-  bifrost-bin:
-    description: Path to a bifrost-http binary to use instead of downloading one (offline runners, local testing).
-    default: ""
+  fail-on-error:
+    description: Fail the step when the decision call fails. Outputs are still written with the fail-open answers, so `continue-on-error` callers can carry on.
+    default: "true"
   github-token:
     description: Token for reading the pull request diff
     default: ${{ github.token }}
@@ -37,7 +34,7 @@ outputs:
     description: 'Flat JSON object, one entry per question key plus `manipulation`. Yes/no: number 0..1 (3 dp). Choices: one of the choice keys. Levels: one of the level keys. Same shape whatever the model or gateway. Read with fromJSON(steps.<id>.outputs.answers).<key>.'
     value: ${{ steps.ask.outputs.answers }}
   error:
-    description: Empty on success. On failure, the reason; answers then fail open (yes/no 1, the last choice, the top level).
+    description: Empty on success. On failure, the reason; answers then hold the fail-open values (yes/no 1, the last choice, the top level).
     value: ${{ steps.ask.outputs.error }}
 runs:
   using: composite
@@ -48,17 +45,17 @@ runs:
         QUESTIONS: ${{ inputs.questions }}
         DECISION_API_KEY: ${{ inputs.api-key }}
         MODEL: ${{ inputs.model }}
-        CONFIG: ${{ inputs.config }}
+        BASE_URL: ${{ inputs.base-url }}
         INPUT: ${{ inputs.input }}
         MAX_DIFF: ${{ inputs.max-diff-chars }}
-        BIFROST_VERSION: ${{ inputs.bifrost-version }}
-        BIFROST_BIN: ${{ inputs.bifrost-bin }}
+        FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
-        set +e -u   # never exit early: every failure below fails open
+        set +e -u   # never exit early: failures fill fail-open answers, then fail-on-error decides
         tmp=$(mktemp -d)
         MODEL=${MODEL:-gemini/gemini-decision-1}
-        BIFROST_VERSION=${BIFROST_VERSION:-v2.9.1}
+        # Gateway overrides come from the caller's env, not inputs: BIFROST_VERSION, BIFROST_BIN (a local binary), BIFROST_CONFIG (config.json merged over ours).
+        BIFROST_VERSION=${BIFROST_VERSION:-v2.9.1} BIFROST_BIN=${BIFROST_BIN:-} BIFROST_CONFIG=${BIFROST_CONFIG:-}
         port=8089
 
         # Questions in this action's format, plus a fixed manipulation check that can only make callers run more.
@@ -67,12 +64,13 @@ runs:
           "$tmp/q.json" > "$tmp/questions.json"
 
         # Bifrost: one provider key from the model's provider/ prefix, no auth or stores (it only listens inside this job).
-        jq -n --arg provider "${MODEL%%/*}" '{
+        jq -n --arg provider "${MODEL%%/*}" --arg base_url "$BASE_URL" '{
             client: {enforce_auth_on_inference: false},
             config_store: {enabled: false}, logs_store: {enabled: false},
-            providers: {($provider): {keys: [{name: "decision", value: "env.DECISION_API_KEY", models: ["*"], weight: 1}]}}}' > "$tmp/base.json"
+            providers: {($provider): ({keys: [{name: "decision", value: "env.DECISION_API_KEY", models: ["*"], weight: 1}]}
+              + if $base_url != "" then {network_config: {base_url: $base_url}} else {} end)}}' > "$tmp/base.json"
         mkdir -p "$tmp/bifrost"
-        if [ -n "$CONFIG" ]; then jq -s '.[0] * .[1]' "$tmp/base.json" "$CONFIG" > "$tmp/bifrost/config.json"; else cp "$tmp/base.json" "$tmp/bifrost/config.json"; fi
+        if [ -n "$BIFROST_CONFIG" ]; then jq -s '.[0] * .[1]' "$tmp/base.json" "$BIFROST_CONFIG" > "$tmp/bifrost/config.json"; else cp "$tmp/base.json" "$tmp/bifrost/config.json"; fi
 
         # The native gateway binary (the same release npx @maximhq/bifrost runs), cached per runner.
         if [ -z "$BIFROST_BIN" ]; then
@@ -132,13 +130,14 @@ runs:
 
         error=""
         [ "$code" = 200 ] || error="Bifrost returned HTTP $code: $(jq -r '.error.message // empty' "$tmp/reply.json" 2>/dev/null | head -c 300)"
-        [ -z "$error" ] || { echo "::warning::decision failed open: $error"; grep -i -E '"(error|fatal)"' "$tmp/bifrost.log" | tail -5; }
+        [ -z "$error" ] || { echo "::warning::decision failed: $error"; grep -i -E '"(error|fatal)"' "$tmp/bifrost.log" | tail -5; }
         echo "answers=$(cat "$tmp/answers.json")" >> "$GITHUB_OUTPUT"
         echo "error=$error" >> "$GITHUB_OUTPUT"
         {
           echo "### Decision-one answers"
-          [ -z "$error" ] || echo "**Failed open:** $error"
+          [ -z "$error" ] || echo "**Failed:** $error (answers below are the fail-open values)"
           echo '```json'; jq . "$tmp/answers.json"; echo '```'
           echo "Model: $MODEL. Input tokens: $(jq -r '.usage.prompt_tokens // "?"' "$tmp/reply.json" 2>/dev/null)"
         } >> "$GITHUB_STEP_SUMMARY"
         rm -rf "$tmp"
+        if [ -n "$error" ] && [ "$FAIL_ON_ERROR" = true ]; then echo "::error::decision call failed: $error"; exit 1; fi

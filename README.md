@@ -52,16 +52,30 @@ A map of key to question:
 | `questions` | required | As above, YAML or JSON |
 | `api-key` | required | The provider's key. Bifrost reads it as `env.DECISION_API_KEY` |
 | `model` | `gemini/gemini-decision-1` | Bifrost `provider/model` |
-| `config` | none | Path to a Bifrost `config.json` to merge over the generated one, for fallbacks, several keys or a custom provider ([format](https://docs.getbifrost.ai/quickstart/gateway/provider-configuration#using-config-json)) |
+| `base-url` | the provider's | Endpoint to call instead of the provider's default: a proxy, a regional endpoint or a self-hosted model |
 | `input` | the triggering PR | Text to decide on. By default: title, description and labels, the changed files, and the diff, with author text fenced as untrusted |
 | `max-diff-chars` | `40000` | Diff budget for the default input |
-| `bifrost-version` | pinned (`v2.9.1`) | Bifrost release to download (the same binary `npx @maximhq/bifrost` runs) |
-| `bifrost-bin` | none | Path to a `bifrost-http` binary to use instead, for offline runners or local tests |
+| `fail-on-error` | `true` | Fail the step if the decision call fails. Set `false` to carry on with the fail-open answers |
 | `github-token` | `github.token` | Reads the PR files and diff |
 
-Empty inputs use their defaults, so the model can come from a repository variable without a code change.
+Empty inputs use their defaults, so the model and endpoint can come from repository variables without a code change:
 
-The generated Bifrost config has one key for the model's provider, `env.DECISION_API_KEY`. Inference auth and the config and log stores are off, because the gateway only listens on 127.0.0.1 inside the step.
+```yaml
+        with:
+          api-key: ${{ secrets.DECISION_API_KEY }}
+          model: ${{ vars.DECISION_MODEL }}
+          base-url: ${{ vars.DECISION_BASE_URL }}
+```
+
+The inputs say nothing about the gateway, so it can be swapped without changing callers. The generated Bifrost config has one key for the model's provider, `env.DECISION_API_KEY`, and `base-url` as that provider's `network_config.base_url`. Inference auth and the config and log stores are off, because the gateway only listens on 127.0.0.1 inside the step.
+
+Gateway overrides, for offline runners and local tests, are environment variables on the step rather than inputs:
+
+| Env | |
+|---|---|
+| `BIFROST_VERSION` | Release to download, default `v2.9.1` (the same binary `npx @maximhq/bifrost` runs) |
+| `BIFROST_BIN` | Path to a `bifrost-http` binary to use instead of downloading one |
+| `BIFROST_CONFIG` | Path to a Bifrost [`config.json`](https://docs.getbifrost.ai/quickstart/gateway/provider-configuration#using-config-json) merged over the generated one, for fallbacks or several keys |
 
 ### Outputs
 
@@ -84,7 +98,7 @@ Rules the action enforces:
 
 - Every key you asked for is present, and no other keys appear.
 - A value the model leaves out, or returns outside your keys or outside 0 to 1, is replaced by the fail-open value: yes/no `1`, the last choice, the last level. Put the most thorough option last.
-- If the call fails (no key, HTTP error, timeout, gateway won't start), every answer is the fail-open value and `error` says why. The step still succeeds, so CI never blocks on the router. Only a mistake in the workflow itself fails the step: questions that are not valid YAML, or no `input` outside a pull request.
+- If the call fails (no key, HTTP error, timeout, gateway won't start), `error` says why and every answer is the fail-open value. The step then fails, unless `fail-on-error: false`, in which case it passes with a warning and later jobs run on the fail-open answers. Outputs are written either way, so a `continue-on-error: true` step can still be read.
 
 `error` is an empty string on success, otherwise one line, such as `Bifrost returned HTTP 401: ...`.
 
