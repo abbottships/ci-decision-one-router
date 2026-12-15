@@ -44,12 +44,10 @@ jobs:
   activation:
     needs: [decide]
     if: needs.decide.outputs.shell == 'true' || needs.decide.outputs.workflow == 'true' || needs.decide.outputs.docs == 'true'
-engine: agy   # Gemini via GEMINI_API_KEY, on the Gemini API free tier
-model: gemini-3.6-flash   # the default 3.8 Flash preview returned 503 "high demand" on the free tier
-# Gemini rarely reports prompt-cache hits on short turns, so the default guardrail (5 misses in a row) stopped a normal run.
-max-turn-cache-misses: 30
+engine: claude   # ANTHROPIC_API_KEY secret
+model: haiku     # gh-aw alias for the current Claude Haiku model
 # The decide job's level isn't used for the model yet: gh-aw only reads model expressions over inputs, vars or
-# pre-activation outputs, and model routing (model: router) isn't available for Gemini engines.
+# pre-activation outputs.
 tools:
   github:
     toolsets: [pull_requests, repos]
