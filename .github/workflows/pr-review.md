@@ -50,7 +50,12 @@ model: haiku     # gh-aw alias for the current Claude Haiku model
 # pre-activation outputs.
 tools:
   github:
-    toolsets: [pull_requests, repos]
+    toolsets: [pull_requests]
+    # A PR's diff and file patches have `none` integrity until merged, so a reviewer must opt in to read them.
+    # Kept narrow: read-only token, pull request tools only, and the only write is one comment via safe-outputs.
+    min-integrity: none
+  bash: false   # the reviewer reads the diff through the GitHub tools; no shell
+  cli-proxy: false
 safe-outputs:
   add-comment:
     max: 1
