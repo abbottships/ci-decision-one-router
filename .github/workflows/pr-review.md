@@ -44,10 +44,9 @@ jobs:
   activation:
     needs: [decide]
     if: needs.decide.outputs.shell == 'true' || needs.decide.outputs.workflow == 'true' || needs.decide.outputs.docs == 'true'
-engine: copilot
-# gh-aw only routes a model expression that reads inputs, vars or pre-activation outputs, so a router
-# level from the decide job can't be used here yet (ERR_CONFIG at run time). Let gh-aw route instead.
-model: router
+engine: agy   # Gemini via GEMINI_API_KEY; the default Flash model is on the Gemini API free tier
+# The decide job's level isn't used for the model yet: gh-aw only reads model expressions over inputs, vars or
+# pre-activation outputs, and model routing (model: router) isn't available for Gemini engines.
 tools:
   github:
     toolsets: [pull_requests, repos]

@@ -110,6 +110,8 @@ Read an answer with `fromJSON(steps.<id>.outputs.answers).<key>`. Compare yes/no
 
 `.github/workflows/pr-review.md` is a plain gh-aw workflow with a `decide` job ahead of activation. Each answer either loads a reviewer's instructions with `{{#if needs.decide.outputs.shell == 'true'}}{{#runtime-import .github/reviewers/shell.md}}{{/if}}` or leaves them out. If no reviewer is needed, activation is skipped, and no agent runner starts.
 
+The agent uses `engine: agy` (Google's Antigravity CLI) with a `GEMINI_API_KEY` secret. Its default Flash model is on the Gemini API free tier, which is fine for a demo. Note that free-tier prompts may be used to improve Google's products.
+
 The workflow doesn't yet set the model level from the decide job. gh-aw only routes a `model:` expression that reads `inputs`, `vars` or pre-activation outputs, and pre-activation steps only expose `<id>_result`. A router value that comes from a job output stops the run with `ERR_CONFIG`.
 
 ## Testing locally with act
