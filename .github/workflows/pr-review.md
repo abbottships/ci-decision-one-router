@@ -44,12 +44,18 @@ jobs:
   activation:
     needs: [decide]
     if: needs.decide.outputs.shell == 'true' || needs.decide.outputs.workflow == 'true' || needs.decide.outputs.docs == 'true'
-engine: agy   # Gemini via GEMINI_API_KEY; the default Flash model is on the Gemini API free tier
+engine: claude   # ANTHROPIC_API_KEY secret
+model: haiku     # gh-aw alias for the current Claude Haiku model
 # The decide job's level isn't used for the model yet: gh-aw only reads model expressions over inputs, vars or
-# pre-activation outputs, and model routing (model: router) isn't available for Gemini engines.
+# pre-activation outputs.
 tools:
   github:
-    toolsets: [pull_requests, repos]
+    toolsets: [pull_requests]
+    # A PR's diff and file patches have `none` integrity until merged, so a reviewer must opt in to read them.
+    # Kept narrow: read-only token, pull request tools only, and the only write is one comment via safe-outputs.
+    min-integrity: none
+  bash: false   # the reviewer reads the diff through the GitHub tools; no shell
+  cli-proxy: false
 safe-outputs:
   add-comment:
     max: 1
