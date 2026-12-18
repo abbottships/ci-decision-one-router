@@ -140,7 +140,8 @@ jobs:
   pre-activation:
     outputs:
       model: ${{ steps.pick.outputs.model }}
-  # Keep each job's existing needs from the lock file and add pre_activation.
+  # gh-aw generates these jobs; listing them here, in the workflow's frontmatter, sets their needs.
+  # gh aw compile rewrites the lock file, so copy each job's current needs from it and add pre_activation.
   agent:
     needs: [activation, pre_activation]
   safe_outputs:
