@@ -98,7 +98,7 @@ Rules the action enforces:
 
 - Every key you asked for is present, and no other keys appear.
 - A value the model leaves out, or returns outside your keys or outside 0 to 1, is replaced by the fail-open value: yes/no `1`, the last choice, the last level. Put the most thorough option last.
-- If the call fails (no key, HTTP error, timeout, gateway won't start), `error` says why and every answer is the fail-open value. The step then fails, unless `fail-on-error: false`, in which case it passes with a warning and later jobs run on the fail-open answers. Outputs are written either way, so a `continue-on-error: true` step can still be read.
+- If the call fails (no key, HTTP error, timeout, gateway won't start or its download fails its checksum), `error` says why and every answer is the fail-open value. The step then fails, unless `fail-on-error: false`, in which case it passes with a warning and later jobs run on the fail-open answers. Outputs are written either way, so a `continue-on-error: true` step can still be read. Invalid `questions` (or YAML questions without `yq`) is a configuration error: the step fails before any output is written, whatever `fail-on-error` says.
 
 `error` is an empty string on success, otherwise one line, such as `Bifrost returned HTTP 401: ...`.
 
@@ -127,23 +127,26 @@ on:
       with:
         api-key: ${{ secrets.DECISION_API_KEY }}
         fail-on-error: false
-        questions: '{"level": {"ask": "How much reasoning does a careful review of this change need?", "choices": {"economy": "...", "balanced": "...", "robust": "..."}}}'
+        questions: '{"level": {"ask": "How much reasoning does a careful review of this change need?", "choices": {"economy": "Small, mechanical or low-risk change", "balanced": "Ordinary feature or fix", "robust": "Security-sensitive, cross-cutting or subtle change"}}}'
     - id: pick
       env:
         LEVEL: ${{ fromJSON(steps.d.outputs.answers).level }}
+        ERROR: ${{ steps.d.outputs.error }}
       run: |
+        [ -z "$ERROR" ] || LEVEL=balanced   # a failed call answers the last choice; keep the usual model instead
         case "$LEVEL" in economy) m=claude-haiku-5-5 ;; robust) m=claude-opus-5-5 ;; *) m=claude-sonnet-5-5 ;; esac
         echo "model=$m" >> "$GITHUB_OUTPUT"
 jobs:
   pre-activation:
     outputs:
       model: ${{ steps.pick.outputs.model }}
+  # Keep each job's existing needs from the lock file and add pre_activation.
   agent:
     needs: [activation, pre_activation]
   safe_outputs:
     needs: [activation, agent, pre_activation]
   conclusion:
-    needs: [activation, agent, safe_outputs, pre_activation]   # plus any other jobs it already needs
+    needs: [activation, agent, safe_outputs, pre_activation]
 engine:
   id: claude
   model: ${{ needs.pre_activation.outputs.model || 'claude-sonnet-5-5' }}

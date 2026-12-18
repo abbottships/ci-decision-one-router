@@ -93,13 +93,16 @@ runs:
                && [ -n "$want" ] && [ "$(sha256 "$tmp/bifrost-http")" = "$want" ]; then
               mv "$tmp/bifrost-http" "$BIFROST_BIN" && chmod +x "$BIFROST_BIN"
             else
-              echo "::warning::Bifrost $BIFROST_VERSION download failed or did not match its published SHA-256"
+              gateway_error="Bifrost $BIFROST_VERSION download failed or did not match its published SHA-256"
             fi
           fi
         fi
-        "$BIFROST_BIN" -app-dir "$tmp/bifrost" -host 127.0.0.1 -port $port -log-level warn > "$tmp/bifrost.log" 2>&1 &
-        bifrost_pid=$!
-        for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$port/health" > /dev/null && break; sleep 0.25; done
+        [ -n "${gateway_error:-}" ] || [ -x "$BIFROST_BIN" ] || gateway_error="no Bifrost binary at $BIFROST_BIN"
+        if [ -z "${gateway_error:-}" ]; then
+          "$BIFROST_BIN" -app-dir "$tmp/bifrost" -host 127.0.0.1 -port $port -log-level warn > "$tmp/bifrost.log" 2>&1 &
+          bifrost_pid=$!
+          for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$port/health" > /dev/null && break; sleep 0.25; done
+        fi
 
         # Input: given, or built from the pull request. Author-controlled text is fenced as untrusted.
         if [ -n "$INPUT" ]; then
@@ -127,9 +130,12 @@ runs:
               if .value.choices then {type: "choice", choices: [.value.choices | to_entries[] | {value: .key, description: .value}]}
               elif .value.levels then {type: "score", levels: [.value.levels | to_entries[] | {label: .key, description: .value}]}
               else {type: "predicate"} end]}' > "$tmp/body.json"
-        code=$(curl -sS -o "$tmp/reply.json" -w '%{http_code}' --max-time 120 -H "content-type: application/json" \
-          --data @"$tmp/body.json" "http://127.0.0.1:$port/v1/decisions") || code=000
-        kill "$bifrost_pid" 2>/dev/null
+        code=000
+        if [ -z "${gateway_error:-}" ]; then
+          code=$(curl -sS -o "$tmp/reply.json" -w '%{http_code}' --max-time 120 -H "content-type: application/json" \
+            --data @"$tmp/body.json" "http://127.0.0.1:$port/v1/decisions") || code=000
+          kill "$bifrost_pid" 2>/dev/null
+        fi
 
         # Bifrost's answers -> one value per key, checked against its question; anything missing or off-schema fails open.
         jq -c --slurpfile q "$tmp/questions.json" '
@@ -144,8 +150,10 @@ runs:
                "$tmp/questions.json" > "$tmp/answers.json"
 
         error=""
-        [ "$code" = 200 ] || error="Bifrost returned HTTP $code: $(jq -r '.error.message // empty' "$tmp/reply.json" 2>/dev/null | head -c 300)"
-        [ -z "$error" ] || { echo "::warning::decision failed: $error"; grep -i -E '"(error|fatal)"' "$tmp/bifrost.log" | tail -5; }
+        if [ -n "${gateway_error:-}" ]; then error="$gateway_error"
+        elif [ "$code" != 200 ]; then error="Bifrost returned HTTP $code: $(jq -r '.error.message // empty' "$tmp/reply.json" 2>/dev/null | head -c 300)"
+        fi
+        [ -z "$error" ] || { echo "::warning::decision failed: $error"; grep -i -E '"(error|fatal)"' "$tmp/bifrost.log" 2>/dev/null | tail -5; }
         echo "answers=$(cat "$tmp/answers.json")" >> "$GITHUB_OUTPUT"
         echo "error=$error" >> "$GITHUB_OUTPUT"
         {
