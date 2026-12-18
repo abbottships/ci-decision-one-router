@@ -2,7 +2,7 @@
 
 A GitHub Action that asks a decision model questions about a pull request in **one call** and returns the answers as step outputs. Other jobs branch on them with ordinary workflow syntax: skip a job, pick a model level, load extra instructions.
 
-The action has its own small question format. It starts a [Bifrost](https://github.com/maximhq/bifrost) gateway in the job, using its native Go binary, cached per runner and quick to start, translates the questions into Bifrost's [`/v1/decisions`](https://docs.getbifrost.ai/quickstart/gateway/decisions) request, and reads the answers back. Bifrost talks to the provider, so you switch to any decision model it supports by changing `model`: Gemini, OpenAI, TypeSafe, Perplexity, Cloudflare, OpenRouter, Azure, Databricks, or a self-hosted vLLM, SGLang or Ollama model. The rest is `curl` and `jq` in one bash step.
+The action has its own small question format. It starts a [Bifrost](https://github.com/maximhq/bifrost) gateway in the job, using its native Go binary, cached per runner and quick to start, translates the questions into Bifrost's [`/v1/decisions`](https://docs.getbifrost.ai/quickstart/gateway/decisions) request, and reads the answers back. Bifrost talks to the provider, so you switch to any decision model it supports by changing `model`: Gemini, OpenAI, TypeSafe, Perplexity, Cloudflare, OpenRouter, Azure, Databricks, or a self-hosted vLLM, SGLang or Ollama model. The rest is one bash step using `curl`, `jq`, `awk` and `gh` (to read the PR).
 
 ## Usage
 
@@ -116,7 +116,7 @@ The reviewer reads unmerged diffs, which gh-aw's GitHub tools treat as untrusted
 
 ### Choosing the agent's model
 
-gh-aw reads a `model:` expression over `inputs`, `vars` or **pre-activation outputs**, so the answer has to come from a step in pre-activation, not from a separate job like `decide` above. Run the action under `on.steps`, expose a model name as a pre-activation output, and add `pre_activation` to the `needs` of the jobs that read the model (without it, `needs.pre_activation` is empty there and the expression falls back):
+[gh-aw](https://github.github.com/gh-aw/) reads a `model:` expression over `inputs`, `vars` or **pre-activation outputs**, so the answer has to come from a step in pre-activation, not from a separate job like `decide` above. Run the action under `on.steps`, expose a model name as a pre-activation output, and add `pre_activation` to the `needs` of the jobs that read the model (without it, `needs.pre_activation` is empty there and the expression falls back). Merge these keys into your workflow's existing frontmatter, and replace `<sha>` with a commit of this action. The frontmatter calls the job `pre-activation`; gh-aw generates it as `pre_activation`, the name `needs` uses:
 
 ```yaml
 on:
@@ -151,7 +151,7 @@ engine:
 
 The value must be a plain model name. gh-aw's own `router/economy|balanced|robust` values only route on GitHub Copilot inference; with other engines' providers they stop the run with `ERR_CONFIG`. Tested with the gh-aw v1.3.1 compiler: this compiles with no `needs-consistency` warnings. `pr-review.md` here doesn't route its model yet.
 
-Questions given as JSON need only `jq`; YAML also needs mikefarah `yq`, which GitHub-hosted runners have and many self-hosted images don't. The Bifrost binary is checked against its release's published SHA-256 before it runs.
+To parse questions, JSON needs only `jq`; YAML also needs mikefarah `yq`, which GitHub-hosted runners have and many self-hosted images don't. When the action downloads Bifrost, it compares the binary with the `.sha256` published next to it (`sha256sum`, or `shasum` on macOS). That catches a corrupt or partial download, not a compromised download host; a cached binary or `BIFROST_BIN` isn't checked.
 
 After editing `pr-review.md`, recompile its lock file with `gh aw compile pr-review` (the [gh-aw CLI](https://github.github.com/gh-aw/)) and commit both.
 
