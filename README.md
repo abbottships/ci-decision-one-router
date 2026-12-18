@@ -2,7 +2,7 @@
 
 A GitHub Action that asks a decision model questions about a pull request in **one call** and returns the answers as step outputs. Other jobs branch on them with ordinary workflow syntax: skip a job, pick a model level, load extra instructions.
 
-The action has its own small question format. It starts a [Bifrost](https://github.com/maximhq/bifrost) gateway in the job, using its native Go binary, cached per runner and quick to start, translates the questions into Bifrost's [`/v1/decisions`](https://docs.getbifrost.ai/quickstart/gateway/decisions) request, and reads the answers back. Bifrost talks to the provider, so you switch to any decision model it supports by changing `model`: Gemini, OpenAI, TypeSafe, Perplexity, Cloudflare, OpenRouter, Azure, Databricks, or a self-hosted vLLM, SGLang or Ollama model. The rest is one bash step using `curl`, `jq`, `awk` and `gh` (to read the PR).
+The action has its own small question format. It starts a [Bifrost](https://github.com/maximhq/bifrost) gateway in the job, using its native Go binary, cached per runner and quick to start, translates the questions into Bifrost's [`/v1/decisions`](https://docs.getbifrost.ai/quickstart/gateway/decisions) request, and reads the answers back. Bifrost talks to the provider, so you switch to any decision model it supports by changing `model`: Gemini, OpenAI, TypeSafe, Perplexity, Cloudflare, OpenRouter, Azure, Databricks, or a self-hosted vLLM, SGLang or Ollama model. The rest is one bash step using `curl`, `jq`, `awk`, `sha256sum` or `shasum`, and `gh` (to read the PR); `yq` only for YAML questions.
 
 ## Usage
 
@@ -121,6 +121,8 @@ The reviewer reads unmerged diffs, which gh-aw's GitHub tools treat as untrusted
 ```yaml
 on:
   pull_request:
+  permissions:              # pre-activation's token reads the PR's files and diff
+    pull-requests: read
   steps:
     - id: d
       uses: abbottships/ci-decision-one-router@<sha>
