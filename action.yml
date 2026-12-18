@@ -151,7 +151,7 @@ runs:
 
         error=""
         if [ -n "${gateway_error:-}" ]; then error="$gateway_error"
-        elif [ "$code" != 200 ]; then error="Bifrost returned HTTP $code: $(jq -r '.error.message // empty' "$tmp/reply.json" 2>/dev/null | head -c 300)"
+        elif [ "$code" != 200 ]; then error="Bifrost returned HTTP $code: $(jq -r '.error.message // empty' "$tmp/reply.json" 2>/dev/null | tr '\n\r' '  ' | head -c 300)"
         fi
         [ -z "$error" ] || { echo "::warning::decision failed: $error"; grep -i -E '"(error|fatal)"' "$tmp/bifrost.log" 2>/dev/null | tail -5; }
         echo "answers=$(cat "$tmp/answers.json")" >> "$GITHUB_OUTPUT"
