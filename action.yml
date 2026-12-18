@@ -151,9 +151,16 @@ runs:
 
         error=""
         if [ -n "${gateway_error:-}" ]; then error="$gateway_error"
-        elif [ "$code" != 200 ]; then error="Bifrost returned HTTP $code: $(jq -r '.error.message // empty' "$tmp/reply.json" 2>/dev/null | tr '\n\r' '  ' | head -c 300)"
+        elif [ "$code" != 200 ]; then
+          # A rejected key comes back as a generic 502 ("permanent per-key errors"); the provider's own reason is only in
+          # Bifrost's log, from its startup model listing with the same key. Add it, without Bifrost's internal key id.
+          reason=$(jq -rR 'fromjson? | select(.level == "warn" or .level == "error") | .message
+              | select(test("failed to list models with key|returned error: .+")) | sub(" with key [^:]*"; "")' \
+            "$tmp/bifrost.log" 2>/dev/null | head -n 1)
+          error="Bifrost returned HTTP $code: $(jq -r '.error.message // empty' "$tmp/reply.json" 2>/dev/null)${reason:+ ($reason)}"
+          error=$(printf '%s' "$error" | tr '\n\r' '  ' | head -c 400)
         fi
-        [ -z "$error" ] || { echo "::warning::decision failed: $error"; grep -i -E '"(error|fatal)"' "$tmp/bifrost.log" 2>/dev/null | tail -5; }
+        [ -z "$error" ] || echo "::warning::decision failed: $error"
         echo "answers=$(cat "$tmp/answers.json")" >> "$GITHUB_OUTPUT"
         echo "error=$error" >> "$GITHUB_OUTPUT"
         {
