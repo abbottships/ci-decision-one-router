@@ -2,7 +2,7 @@
 
 A GitHub Action that asks a decision model questions about a pull request in **one call** and returns the answers as step outputs. Other jobs branch on them with ordinary workflow syntax: skip a job, pick a model level, load extra instructions.
 
-The action has its own small question format. It starts a [Bifrost](https://github.com/maximhq/bifrost) gateway in the job, using its native Go binary, cached per runner and quick to start,, translates the questions into Bifrost's [`/v1/decisions`](https://docs.getbifrost.ai/quickstart/gateway/decisions) request, and reads the answers back. Bifrost talks to the provider, so you switch to any decision model it supports by changing `model`: Gemini, OpenAI, TypeSafe, Perplexity, Cloudflare, OpenRouter, Azure, Databricks, or a self-hosted vLLM, SGLang or Ollama model. The rest is `curl` and `jq` in one bash step.
+The action has its own small question format. It starts a [Bifrost](https://github.com/maximhq/bifrost) gateway in the job, using its native Go binary, cached per runner and quick to start, translates the questions into Bifrost's [`/v1/decisions`](https://docs.getbifrost.ai/quickstart/gateway/decisions) request, and reads the answers back. Bifrost talks to the provider, so you switch to any decision model it supports by changing `model`: Gemini, OpenAI, TypeSafe, Perplexity, Cloudflare, OpenRouter, Azure, Databricks, or a self-hosted vLLM, SGLang or Ollama model. The rest is `curl` and `jq` in one bash step.
 
 ## Usage
 
@@ -114,7 +114,44 @@ The agent uses `engine: claude` with `model: haiku`. Create two repository secre
 
 The reviewer reads unmerged diffs, which gh-aw's GitHub tools treat as untrusted, so the workflow opts in with `min-integrity: none`. It is kept narrow: pull request tools only, no shell (`bash: false`, `cli-proxy: false`), a read-only token, and one comment as the only write. Only users with write access start the agent (gh-aw's role check), and GitHub does not pass secrets to fork PRs. A PR can still try to steer the review's text, and the `manipulation` answer is a heuristic, not a boundary.
 
-The workflow doesn't yet set the model level from the decide job. gh-aw only routes a `model:` expression that reads `inputs`, `vars` or pre-activation outputs, and pre-activation steps only expose `<id>_result`. A router value that comes from a job output stops the run with `ERR_CONFIG`.
+### Choosing the agent's model
+
+gh-aw reads a `model:` expression over `inputs`, `vars` or **pre-activation outputs**, so the answer has to come from a step in pre-activation, not from a separate job like `decide` above. Run the action under `on.steps`, expose a model name as a pre-activation output, and add `pre_activation` to the `needs` of the jobs that read the model (without it, `needs.pre_activation` is empty there and the expression falls back):
+
+```yaml
+on:
+  pull_request:
+  steps:
+    - id: d
+      uses: abbottships/ci-decision-one-router@<sha>
+      with:
+        api-key: ${{ secrets.DECISION_API_KEY }}
+        fail-on-error: false
+        questions: '{"level": {"ask": "How much reasoning does a careful review of this change need?", "choices": {"economy": "...", "balanced": "...", "robust": "..."}}}'
+    - id: pick
+      env:
+        LEVEL: ${{ fromJSON(steps.d.outputs.answers).level }}
+      run: |
+        case "$LEVEL" in economy) m=claude-haiku-5-5 ;; robust) m=claude-opus-5-5 ;; *) m=claude-sonnet-5-5 ;; esac
+        echo "model=$m" >> "$GITHUB_OUTPUT"
+jobs:
+  pre-activation:
+    outputs:
+      model: ${{ steps.pick.outputs.model }}
+  agent:
+    needs: [activation, pre_activation]
+  safe_outputs:
+    needs: [activation, agent, pre_activation]
+  conclusion:
+    needs: [activation, agent, safe_outputs, pre_activation]   # plus any other jobs it already needs
+engine:
+  id: claude
+  model: ${{ needs.pre_activation.outputs.model || 'claude-sonnet-5-5' }}
+```
+
+The value must be a plain model name. gh-aw's own `router/economy|balanced|robust` values only route on GitHub Copilot inference; with other engines' providers they stop the run with `ERR_CONFIG`. Tested with the gh-aw v1.3.1 compiler: this compiles with no `needs-consistency` warnings. `pr-review.md` here doesn't route its model yet.
+
+Questions given as JSON need only `jq`; YAML also needs mikefarah `yq`, which GitHub-hosted runners have and many self-hosted images don't. The Bifrost binary is checked against its release's published SHA-256 before it runs.
 
 After editing `pr-review.md`, recompile its lock file with `gh aw compile pr-review` (the [gh-aw CLI](https://github.github.com/gh-aw/)) and commit both.
 
