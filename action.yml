@@ -54,6 +54,8 @@ runs:
         set +e -u   # never exit early: failures fill fail-open answers, then fail-on-error decides
         tmp=$(mktemp -d)
         MODEL=${MODEL:-gemini/gemini-decision-1}
+        # A key pasted or piped into a secret often ends in a newline, which Bifrost sends on as part of the key.
+        DECISION_API_KEY=$(printf '%s' "$DECISION_API_KEY" | tr -d '[:space:]'); export DECISION_API_KEY
         # Gateway overrides come from the caller's env, not inputs: BIFROST_VERSION, BIFROST_BIN (a local binary), BIFROST_CONFIG (config.json merged over ours).
         BIFROST_VERSION=${BIFROST_VERSION:-v2.9.1} BIFROST_BIN=${BIFROST_BIN:-} BIFROST_CONFIG=${BIFROST_CONFIG:-}
         port=8089
